@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+dist/
+*.exe
+*.dll
+*.io4fix-original
