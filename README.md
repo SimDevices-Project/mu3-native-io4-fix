@@ -19,12 +19,6 @@ SDDT 1.50 的 `amdaemon.exe` 先收集 Windows 枚举到的前 32 条 HID 路径
 
 游戏 EXE 保持原版。卸载时退出游戏，删除新增的 `-k mu3-native-io4-fix.dll` 参数和 DLL 即可。
 
-**从 v0.1.0 升级。** 曾用旧版 PowerShell 补丁安装过的客户，先退出游戏，在旧发行包中运行下面的命令，用原有备份还原 EXE，然后按上面步骤安装 DLL。将示例目录换成自己的游戏目录。
-
-```powershell
-.\IO4Fix.ps1 -Action Restore -GameDirectory "D:\Games\SDDT\package"
-```
-
 ## 版本与诊断
 
 支持的原版 `amdaemon.exe` 的 SHA-256 为 `962c76331306d0839afd40808ea99d83e651d39c4708c448ade0c77e8bc0a1b0`。
