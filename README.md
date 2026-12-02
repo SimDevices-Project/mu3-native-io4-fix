@@ -1,49 +1,44 @@
 # MU3 原生 IO4 识别修复
 
-这个 Windows Mod 修复《音击》在 HID 接口较多时找不到原生 IO4 手台的问题。原版 `amdaemon.exe` 最多收集 32 条 HID 路径，之后才检查 SEGA 厂商和板型。如果 SimGEKI 的原生输入接口排在第 33 位或更后，Windows 可以正常识别设备，游戏却看不到它。
+SDDT 1.50 的 `amdaemon.exe` 先收集 Windows 枚举到的前 32 条 HID 路径，再从里面找 IO4 手台。手台排在第 33 项或更后时，Windows 能看到设备，游戏却可能找不到它。
 
-Mod 在原生进程的枚举阶段筛选设备，优先保留 SimGEKI 的 `VID_0CA3&PID_0021&MI_04&COL01`。其他 SEGA 候选仍交给游戏原有的板型、板号和能力检查。支持手台的原始 IO4 模式（固件模式 1）。如果使用 Segatools，应使用其原生 IO4 直连配置，即 `[io4]` 下 `enable=0`。
+本 DLL 在原生 IO4 枚举时优先保留 `VID_0CA3&PID_0021`，同组按 Windows 枚举顺序排列。接口号（`MI`）和集合号（`COL`）可以不同，也可以省略，因此使用相同 VID/PID 的第三方手台也能进入候选。剩余位置保留其他 SEGA 候选，最终由游戏原有的板型和协议检查决定是否识别。
 
-## 安装与还原
+## 安装
 
-1. 从 [Releases](https://github.com/SimDevices-Project/mu3-native-io4-fix/releases) 下载发行 ZIP 并解压，保留脚本与 `mod` 子目录的相对位置。
-2. 退出游戏和 `amdaemon`。在解压目录打开 PowerShell，把下面的路径换成客户机上**包含 `amdaemon.exe` 的目录**。
+适用于 SDDT 1.50 原版 `amdaemon.exe`（x64）。SimGEKI 选原始 IO4 模式（固件模式 1），Segatools 的 `segatools.ini` 在 `[io4]` 下配置 `enable=0`。
 
-   ```powershell
-   .\IO4Fix.ps1 -Action Status  -GameDirectory "D:\Games\SDDT\package"
-   .\IO4Fix.ps1 -Action Install -GameDirectory "D:\Games\SDDT\package"
+1. 退出游戏，从 [Release](https://github.com/SimDevices-Project/mu3-native-io4-fix/releases/latest) 下载 `mu3-native-io4-fix.dll`，放到游戏目录，与 `mu3hook.dll` 同级。
+2. 打开平时使用的启动批处理（例如 `start.bat`）。找到启动 **`amdaemon.exe`** 的那一行，在 `-k mu3hook.dll` 后加上 `-k mu3-native-io4-fix.dll`。原包改好后如下：
+
+   ```bat
+   start "AM Daemon" inject -d -k mu3hook.dll -k mu3-native-io4-fix.dll amdaemon.exe -f -c config_common.json config_server.json config_client.json
    ```
 
-3. 看到 `Install complete` 后，按原来的方式启动游戏。要卸载，退出游戏后运行：
+3. 用原来的批处理启动。若使用其他启动器，保留它已有的参数，只给 `amdaemon.exe` 增加上述 `-k` 参数。
 
-   ```powershell
-   .\IO4Fix.ps1 -Action Restore -GameDirectory "D:\Games\SDDT\package"
-   ```
+游戏 EXE 保持原版。卸载时退出游戏，删除新增的 `-k mu3-native-io4-fix.dll` 参数和 DLL 即可。
 
-首次安装会在游戏目录保存原件 `amdaemon.exe.io4fix-original`。请保留这份备份。还原前会校验备份，重复安装和还原均可安全执行。安装过程中遇到未知版本或第三方修改会停止，并显示当前文件的 SHA-256。
+**从 v0.1.0 升级。** 曾用旧版 PowerShell 补丁安装过的客户，先退出游戏，在旧发行包中运行下面的命令，用原有备份还原 EXE，然后按上面步骤安装 DLL。将示例目录换成自己的游戏目录。
 
-## 适用范围
-
-按可执行文件指纹判断兼容性。在 SDDT 1.50 游戏目录核对的原版 `amdaemon.exe` 为 11,468,800 字节，SHA-256 如下：
-
-```text
-962c76331306d0839afd40808ea99d83e651d39c4708c448ade0c77e8bc0a1b0
+```powershell
+.\IO4Fix.ps1 -Action Restore -GameDirectory "D:\Games\SDDT\package"
 ```
 
-安装 v0.1.0 后该文件的 SHA-256 为 `f4f7dc1e454d7cf1732549fc4faac9f8b0299af40977e305a213f921198605f7`。
+## 版本与诊断
 
-`mu3-mods-3.8.1` 的 `.mm.dll` 由 Unity 加载并修改 `Assembly-CSharp`。原生 IO4 的发现发生在另一个程序 `amdaemon.exe` 里，所以本 Mod 对本地游戏文件应用可还原的补丁。安装不需要 BepInEx。仓库与发行包只提供 Mod 自身的代码和数据。
+支持的原版 `amdaemon.exe` 的 SHA-256 为 `962c76331306d0839afd40808ea99d83e651d39c4708c448ade0c77e8bc0a1b0`。
 
-本 Mod 处理的是 HID 枚举顺序。Windows 需要已经枚举出手台的原生接口，游戏打开控制器后的心跳与握手仍由原固件负责。
+在 `inject -d` 的调试输出中，`[mu3-native-io4] loaded; waiting for native IO4 discovery` 表示 DLL 已加载。`[mu3-native-io4] native IO4 discovery active` 表示原生 IO4 枚举修复已启用。手台还需由 Windows 正常枚举，并完成游戏原有的板型检查与握手。
 
 ## 开发与测试
 
-发行包内已带组装好的 `mod/collect.bin`。安装和还原只需 Windows PowerShell 5.1 或更高版本。从源码重建这 576 字节的补丁可运行 `python tools/build_payload.py`，需要 GNU x86-64 binutils 的 `as` 和 `objcopy`。开发测试需要自备上面列出的原版可执行文件。下面两项测试都在临时副本上工作。
+在 Windows 上使用 Python 3 和 x64 MinGW-w64 编译。下面的第一条命令生成 `dist\mu3-native-io4-fix.dll`。C 回归测试使用可控的 HID 列表验证优先级、移除中的设备和 32 项边界。集成测试需要自备上述原版游戏文件，使用 Unicorn 执行游戏和发行 DLL 的枚举代码。
 
 ```powershell
-.\tests\test_installer.ps1 -ReferenceGameDirectory "D:\Games\SDDT\package"
+py -3 tools\build_dll.py
+gcc -std=c11 -O2 -Wall -Wextra -Werror tests\test_io4_paths.c native\io4_paths.c -o dist\test_io4_paths.exe
+.\dist\test_io4_paths.exe
 py -3 -m pip install unicorn==2.1.4 pefile==2024.8.26
-py -3 tests\test_collector.py "D:\Games\SDDT\package\amdaemon.exe"
+py -3 tests\test_dll_collector.py "D:\Games\SDDT\package\amdaemon.exe"
 ```
-
-安装测试覆盖文件校验、重复安装、备份损坏和逐字节还原。枚举测试在 Unicorn 中执行原版及修补后的 x64 枚举函数，用模拟的 Windows HID 接口表控制手台排名，检查返回路径、排序和 32 槽的写入边界。实机验证时可让同一台客户机保持外设连接顺序，分别用安装前后的版本启动，比较游戏能否识别原生 IO4。

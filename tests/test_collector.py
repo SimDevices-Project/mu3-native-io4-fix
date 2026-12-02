@@ -48,7 +48,7 @@ class Collector:
             self.imports = {entry.name.decode(): entry.address for dll in pe.DIRECTORY_ENTRY_IMPORT
                             for entry in dll.imports if entry.name}
 
-    def collect(self, paths, *, null_guid=False, null_output=False, no_snapshot=False):
+    def collect(self, paths, *, null_guid=False, null_output=False, no_snapshot=False, native_dll=None):
         """Only imported functions are simulated. The collector runs through its original RET."""
         uc = Uc(UC_ARCH_X86, UC_MODE_64)
         uc.mem_map(self.base, self.size)
@@ -99,16 +99,18 @@ class Collector:
                 assert a in live_handles and (b, c) == (0, GUID)
                 interface = int.from_bytes(uc.mem_read(sp + 40, 8), 'little')
                 assert u32(interface) == 32
-                assert d == len(visited), ('index repeated or skipped', d, len(visited))
+                if native_dll is None:
+                    assert d == len(visited), ('index repeated or skipped', d, len(visited))
                 visited.append(d)
                 if d >= len(paths):
                     last_error = 259  # ERROR_NO_MORE_ITEMS
                     return 0
-                uc.mem_write(interface + 24, struct.pack('<Q', d))
+                uc.mem_write(interface + 24, struct.pack('<II', d, a))
                 return 1
             if name == 'SetupDiGetDeviceInterfaceDetailW':
                 assert a in live_handles and u32(b) == 32
-                index = int.from_bytes(uc.mem_read(b + 24, 8), 'little')
+                index, owner = struct.unpack('<II', uc.mem_read(b + 24, 8))
+                assert owner == a, 'interface record came from a different snapshot'
                 path = paths[index]
                 if path is None:  # A device was removed after enumeration.
                     last_error = 1167  # ERROR_DEVICE_NOT_CONNECTED
@@ -126,6 +128,12 @@ class Collector:
                 return 1
             if name == 'GetLastError':
                 return last_error
+            if name == 'SetLastError':
+                last_error = a
+                return 0
+            if name == 'memcmp':
+                lhs, rhs = bytes(uc.mem_read(a, c)), bytes(uc.mem_read(b, c))
+                return (lhs > rhs) - (lhs < rhs)
             if name == 'memset':
                 uc.mem_write(a, bytes([b & 255]) * c)
                 return a
@@ -151,12 +159,19 @@ class Collector:
         names = ('SetupDiGetClassDevsW', 'SetupDiDestroyDeviceInfoList', 'SetupDiEnumDeviceInterfaces',
                  'SetupDiGetDeviceInterfaceDetailW', 'GetLastError', 'memset', 'memcpy', 'memmove',
                  'wcscpy_s', 'EnterCriticalSection', 'LeaveCriticalSection')
+        if native_dll:
+            names += ('SetLastError', 'memcmp')
+        stubs = {}
         for i, name in enumerate(names):
             stub = STUBS + i * 16
-            uc.mem_write(self.imports[name], struct.pack('<Q', stub))
+            stubs[name] = stub
+            if name in self.imports:
+                uc.mem_write(self.imports[name], struct.pack('<Q', stub))
             uc.mem_write(stub, b'\xc3')
             uc.hook_add(UC_HOOK_CODE, call, user_data=name, begin=stub, end=stub)
 
+        if native_dll:
+            native_dll.prepare(uc, self, stubs)
         uc.emu_start(self.base + 0x2B8060, STOP, count=4_000_000)
         assert uc.reg_read(reg.UC_X86_REG_RIP) == STOP, 'collector did not return'
         assert uc.reg_read(reg.UC_X86_REG_RSP) == rsp + 8
